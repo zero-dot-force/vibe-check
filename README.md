@@ -70,12 +70,13 @@ Python and TypeScript analysis is powered by an optional external tool:
 [ripwire](https://github.com/redhat-et/ripwire).
 
 ```bash
-# Prerequisite for Python/TypeScript only: install ripwire 0.6.9 and put it on PATH
+# Prerequisite for Python/TypeScript only: install ripwire 0.7.0 and put it on PATH
 vibe-check analyze ./my-python-project
 ```
 
-- **Install**: build or download ripwire `0.6.9` (built from commit `bedc0cd`) from
-  <https://github.com/redhat-et/ripwire> and ensure the binary is on `PATH`.
+- **Install**: download ripwire `0.7.0` (built from commit `5a3df04`) from
+  <https://github.com/redhat-et/ripwire> and ensure the binary is on `PATH`. A source
+  build of ripwire `main` reports a development version and is refused.
 - **Version pin, fail-closed**: `analyze` validates the resolved binary's reported
   version and commit before doing any work. Any other version exits `2` — every
   parsing and mapping decision was validated against that exact output shape.
@@ -88,11 +89,12 @@ vibe-check analyze ./my-python-project
 
 | Metric | Source |
 |--------|--------|
-| Ca, Ce, Instability | ripwire `--arch` metrics table |
+| Ca, Ce | ripwire `--arch` metrics table (floors for modules ripwire marks `zone="unknown"`) |
+| Instability | derived (`metrics.Compute*`) from Ca, Ce |
 | Abstractness | Python: vibe-check light parse (ABC / ABCMeta / Protocol classes); TypeScript: ripwire interface share |
 | Distance, Zone | derived (`metrics.Compute*`) |
 | LCOM4 | vibe-check light parse (methods sharing `self.X` / `this.X` fields) |
-| Cycles | ripwire `--deps` edges + vibe-check's own SCC derivation |
+| Cycles | vibe-check's own SCC derivation over name-resolved ripwire `--deps` import targets, plus (Python) `from pkg import subpkg` member edges from vibe-check's own light parse; Python relative targets resolve against the importing file's package |
 | Duplication | unsupported — zero-valued, with an `unsupported-metric` warning |
 | TotalLines | ripwire `--export=cc.json` census — physical lines of indexed source files; config-only modules report an honest 0 (Go counts significant lines) |
 
@@ -102,8 +104,10 @@ vibe-check analyze ./my-python-project
 |----------------|---------|
 | `name-resolved-edges` | Python imports are resolved by dotted name to directories; name-based resolution can misattribute when package names collide. |
 | `directory-as-module` | Modules are directories; coupling between files in the same directory is intra-module and invisible. |
-| `error-budget` | Spike-measured inaccuracy of the coupling data: Python 1.9% of edges lost / 2.2% spurious; TypeScript 0.16% of targets unresolved. |
-| `cycle-approximation` | Cycles are a directory-grain SCC derivation, corroborated against ripwire's own capped (20 SCCs × 12 members) file-level listing. |
+| `error-budget` | Measured inaccuracy of the coupling data against the pinned ripwire release: Python directory Ca/Ce 100% exact on pip and django, file edges at least 0.11% lost / 0.01% spurious; TypeScript 0.16% of import targets unresolved (rollup). Method and figures: `openspec/changes/archive/2026-11-25-bump-ripwire-pin/measurement/`. |
+| `cycle-approximation` | Cycles are a directory-grain SCC derivation, corroborated against ripwire's own file-level listing (up to 1000 SCCs × 12 members). For Python, the edges combine name-resolved import text with the imported names of `from pkg import name` statements (from vibe-check's own light parse), and relative imports (`from . import x`, `from ..pkg import y`) resolve against the importing file's package, so cycles closed through wide-form subpackage imports or relative imports are detected. |
+| `coupling-floor` | ripwire resolves almost no imports for some languages (Go, Java, Kotlin, C#, PHP, Swift, Dart, GDScript, Clojure). A module holding such a file reports Ca/Ce as lower bounds; the warning names the modules and languages. |
+| `denylist-pruned` | ripwire skips directories named `build`, `dist`, `out`, `target`, `vendor`, `third_party`, `captures` (except a `build` directory whose files git tracks, which it indexes); the warning lists the source-bearing ones it pruned. |
 | `ts-abstractness-bias` | TypeScript abstractness undercounts `abstract class` declarations and type aliases inflate the type denominator. |
 | `unsupported-metric` | Duplication is not computed for these languages. |
 
@@ -119,6 +123,7 @@ Python and TypeScript graphs are `partial` whenever any warning is present.
 | `--max-duplication` | float | unset (no check) | Fail if any module's duplication percentage exceeds this value. Must be in `[0.0, 100.0]`. Populated by the Go adapter; Python/TypeScript report duplication as unsupported (zero-valued), so the flag never fires for them. |
 | `--no-circular-deps` | bool | `false` | Treat any detected circular dependency as a violation. |
 | `--no-provenance` | bool | `false` | Omit the `provenance` object from output for byte-reproducible JSON. |
+| `--store` | bool | `false` | Add git snapshot metadata (`commitSHA`, `branch`) to `provenance.input` for drift tracking. See [Tracking drift over time](#tracking-drift-over-time). Ignored when `--no-provenance` is set. |
 | `--timeout` | duration | none | Bound total analysis time (e.g., `30s`, `2m`). No timeout by default. |
 | `--output`, `-o` | string | stdout | Write the ModuleGraph JSON to a file instead of stdout. Exits `2` (with no partial stdout) if the file cannot be written. |
 | `--version` | — | — | Print version, commit, and build date, then exit. Use on the root command: `vibe-check --version`. |
@@ -291,6 +296,50 @@ summary, so the report appears in the Checks UI even when the gate fails.
 This gate is advisory until a repository admin enables branch protection and marks
 `structural-gate` required — it fails the check but does not by itself block a merge.
 
+## Tracking drift over time
+
+`--store` stamps a snapshot with the git commit and branch it was taken from:
+
+```bash
+vibe-check analyze --store --output graph.json .
+```
+
+`provenance.input` then carries `commitSHA` (the full SHA from `git rev-parse HEAD`) and
+`branch` (from `git rev-parse --abbrev-ref HEAD`, so `HEAD` on a detached checkout). Either
+field is omitted when git cannot resolve it, for example outside a repository.
+`--no-provenance` takes precedence: with both flags set, no provenance is emitted.
+
+```json
+"provenance": {
+  "producer": "vibe-check",
+  "version": "0.1.0",
+  "generatedAt": "2026-09-21T12:00:00Z",
+  "input": {
+    "path": ".",
+    "modulePath": "github.com/you/proj",
+    "commitSHA": "4f2c9e1d8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+    "branch": "main"
+  }
+}
+```
+
+Stored snapshots feed the trending mode of `/vibe-check` (`/vibe-check trending <dir>`), an
+agent-rendered report from the `vibe-check-reporter` agent that `vibe-check init` deploys.
+Trending keeps its snapshot history in [Dewey](https://github.com/unbound-force/dewey) and
+requires the Dewey MCP tools; without them it stops and suggests `summary` or `detailed`
+instead. What it renders depends on how many snapshots exist for the module:
+
+- **None**: the current analysis is stored as the baseline and shown as a detailed report.
+- **One**: a point-in-time comparison against that baseline, classifying each package's
+  instability, distance, and LCOM4 change as Improving, Degrading, or Stable.
+- **Two or more**: the time-series path. The `mx-f-architecture-trend` agent captures
+  `--store` snapshots, classifies per-package trends over 7, 30, and 90-day windows,
+  renders ASCII sparklines, and raises drift alerts for sustained degradation and
+  projected threshold crossings.
+
+Each snapshot is stored once per commit SHA. Unlike `report` and `diff`, trending output is
+rendered by an agent rather than the CLI, so it is not byte-stable.
+
 ## CI integration
 
 ### Install the caller workflow
@@ -457,8 +506,10 @@ vibe-check init --ci       # additionally scaffold the structural-gate caller wo
 It writes assets to two directories:
 
 - `.opencode/agents/` — the `divisor-entropy` agent (structural-entropy reviewer that runs
-  `analyze` + `diff` across a base↔PR pair) and the `vibe-check-reporter` agent (interactive
-  metrics interpreter with summary, detailed, and trending modes).
+  `analyze` + `diff` across a base↔PR pair), the `vibe-check-reporter` agent (interactive
+  metrics interpreter with summary, detailed, and trending modes), and the
+  `mx-f-architecture-trend` agent (time-series analyst behind multi-snapshot trending; see
+  [Tracking drift over time](#tracking-drift-over-time)).
 - `.opencode/commands/` — the `/vibe-check` slash command, which delegates to the
   `vibe-check-reporter` agent for conversational architectural analysis.
 

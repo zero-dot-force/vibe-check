@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// LCOM4 light-parse tests — openspec/changes/ripwire-adapter task 5.2.
+// LCOM4 light-parse tests — openspec/changes/archive/2026-11-24-ripwire-adapter task 5.2.
 // They pin the golden fixture values (fixturepy LCOM 6, src LCOM 2) and
 // the union-find component counting on synthetic shapes.
 
@@ -25,9 +25,16 @@ func TestLCOM4Scan_FixturePython(t *testing.T) {
 	// adapter's exported-only filter.
 	want := map[string]int{
 		"fixturepy":            6,
+		"fixturepy/alias":      0,
+		"fixturepy/collide":    0,
 		"fixturepy/cycle_a":    0,
 		"fixturepy/cycle_b":    0,
 		"fixturepy/operations": 0,
+		"fixturepy/rel_a":      0,
+		"fixturepy/rel_b":      0,
+		"fixturepy/ring_a":     0,
+		"fixturepy/ring_b":     0,
+		"fixturepy/wide":       0,
 	}
 	if !reflect.DeepEqual(results, want) {
 		t.Errorf("results: got %v, want %v", results, want)

@@ -290,7 +290,7 @@ golangci-lint run ./...
 coverage-floors.json # Committed per-package coverage floor baseline (tighten-only; enforced by the CI Coverage ratchet step)
 .github/workflows/  # CI and release workflows
   ci.yml            # Build, test, vet, lint, and coverage-floor ratchet on PR and push; structural-gate-dogfood job dogfoods the reusable gate on PRs
-  release.yml       # Release pipeline (workflow_dispatch tag → GitHub Release)
+  release.yml       # Release pipeline (workflow_dispatch tag → jflowers/ship go-release.yml → GitHub Release)
   reusable_structural_gate.yml # Reusable workflow_call structural gate consuming the released binary
   vibe-check-structural-gate.yaml # Entropy-regression gate on pull_request; same filename `vibe-check init --ci` scaffolds
 .opencode/          # OpenCode agent configuration, skills, packs
@@ -325,22 +325,24 @@ internal/goadapter/ # Go language adapter (Layer 2)
   testdata/         # Test fixtures (coupling, types, lcom, extensions, partial)
 internal/ripwireadapter/  # ripwire-backed Python/TypeScript adapter (Layer 2)
   adapter.go       # Adapter struct (one type, language-parameterized) + capabilities
-  version.go       # Fail-closed ripwire 0.6.9 @ bedc0cd version pin + sentinels
+  version.go       # Fail-closed ripwire release pin (single source: two constants) + sentinels
   runner.go        # Sanitized subprocess runner (bounded output, cancellation)
   crawl.go         # Crawl-root resolution (D9: Python src-layout, TS manifests)
-  denylist.go      # Denylist pre-check warning (build/dist/out/target/vendor/...)
+  denylist.go      # Denylist warning: pre-check (build/dist/..., minus dirs ripwire indexed) ∪ ripwire <pruned_packages>
   guard.go         # Zero-coupling guard (edges == 0 with sources present)
-  parse_arch.go    # --arch metrics table parser (Ca/Ce authoritative)
+  parse_arch.go    # --arch parser: consumed attributes only; zone="unknown" rows are Ca/Ce floors
   parse_deps.go    # --deps file graph parser (edges, cycles, paging attrs)
   parse_cc.go      # --export=cc.json per-file metrics reader
-  mapping.go       # Directory-module mapping (D4 identity, deduped edges)
+  mapping.go       # Directory-module mapping (D4 identity, deduped edges, relative-import resolution, coupling-floor warning)
   cycles.go        # Tarjan SCC cycle derivation + corroboration warning
   lightparse.go    # Python abstractness light parse (ABC/ABCMeta/Protocol)
   lcom.go          # LCOM4 light parse (indent stack / brace depth, union-find)
+  memberimports.go # Python `from B import n` member light parse (wide-form and relative cycle edges)
   budget.go        # Error-budget warnings + any-warning ⇒ partial status rule
   tsabstractness.go  # TS interface-share bias warning
   assembly.go      # Analyze assembly: hybrid merge, warnings, provenance
   testdata/        # Fixtures: python/ (src layout), typescript/, recorded/
+                   # (incl. python-mixed ARCH-HONEST + python-zero-edge),
                    # goldens + fake-ripwire harness (hermetic test double)
 internal/scaffold/  # Embedded asset deployment + UF policy registration for `vibe-check init`
   doc.go            # Package-level GoDoc
@@ -358,6 +360,7 @@ internal/scaffold/  # Embedded asset deployment + UF policy registration for `vi
   assets/agents/    # Embedded Review Council agent assets
     divisor-entropy.md      # Structural-entropy divisor agent (source of truth)
     vibe-check-reporter.md  # Interactive metrics reporter agent (summary/detailed/trending)
+    mx-f-architecture-trend.md # Time-series drift analyst (multi-snapshot trending over --store snapshots)
   assets/commands/  # Embedded slash command assets
     vibe-check.md   # /vibe-check command (delegates to vibe-check-reporter agent)
   assets/ci/        # Embedded CI caller-workflow template (two-pin placeholders per design D10)
@@ -397,9 +400,10 @@ metrics/report/     # Deterministic report engine (Layer 1 subpackage of metrics
   report.go         # Grade engine: A–F thresholds, aggregates, recommendation rules
   reportmodel.go    # Report model for --json output (aggregates, grades, recommendations)
 openspec/           # OpenSpec change artifacts (proposals, specs, tasks)
-  changes/          # Individual change directories
+  changes/          # In-flight change directories
+    archive/        # Shipped changes (YYYY-MM-DD-<name>/), moved by `openspec archive`
   schemas/          # Spec validation schemas
-  specs/            # Spec templates
+  specs/            # Main specs: current requirements per capability, built by archiving changes
 ```
 
 ## Architecture
@@ -450,7 +454,7 @@ RFC phasing status:
 - **P0 effective**: Go adapter and CLI (complete — `internal/goadapter/`
   and `cmd/vibe-check/`; classified as P1 in RFC but required for MVP)
 - **P2**: Python and TypeScript adapters delivered via the ripwire-backed
-  hybrid (openspec/changes/ripwire-adapter); cognitive complexity, branch
+  hybrid (openspec/changes/archive/2026-11-24-ripwire-adapter); cognitive complexity, branch
   coverage, and architectural drift tracking remain
 - **P3**: TS/JS adapter, SBOM integration, mutation testing hooks
 

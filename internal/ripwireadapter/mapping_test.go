@@ -9,14 +9,22 @@ import (
 	"github.com/zero-dot-force/vibe-check/metrics"
 )
 
-// Directory-module mapping tests — openspec/changes/ripwire-adapter
-// task 4.3. They pin D4 identity, the authoritative Ca/Ce passthrough,
-// the deduplicated directory-pair edge set, Ce-only externals, and the
-// three mapping warnings.
+// Directory-module mapping tests — openspec/changes/archive/2026-11-24-ripwire-adapter
+// task 4.3, extended by openspec/changes/archive/2026-11-25-bump-ripwire-pin tasks 2.2 and
+// 3.1–3.2. They pin D4 identity, the authoritative Ca/Ce passthrough,
+// the deduplicated directory-pair edge set, Ce-only externals, the
+// mapping warnings, both arch path forms, and coupling floors.
 
 func mapRecordedFixture(t *testing.T, language string) moduleMapping {
 	t.Helper()
-	recordings := filepath.Join("testdata", "recorded", language)
+	return mapRecording(t, language, language)
+}
+
+// mapRecording maps the recorded corpus (a directory under
+// testdata/recorded) with the given language's identity rules.
+func mapRecording(t *testing.T, corpus, language string) moduleMapping {
+	t.Helper()
+	recordings := filepath.Join("testdata", "recorded", corpus)
 	archData := readRecording(t, filepath.Join(recordings, "arch.txt"))
 	depsData := readRecording(t, filepath.Join(recordings, "deps.xml"))
 	table, err := parseArchOutput(archData)
@@ -27,11 +35,29 @@ func mapRecordedFixture(t *testing.T, language string) moduleMapping {
 	if err != nil {
 		t.Fatalf("parseDepsOutput: %v", err)
 	}
-	mapping, err := mapToModules(language, table, deps)
+	mapping, err := mapToModules(language, table, deps, fixtureMemberImports(t, language))
 	if err != nil {
 		t.Fatalf("mapToModules: %v", err)
 	}
 	return mapping
+}
+
+// fixtureMemberImports returns the member-import light parse of the
+// committed Python fixture tree (the tree every Python recording was
+// captured from or replays over), or nil for other languages.
+func fixtureMemberImports(t *testing.T, language string) map[string][]memberImport {
+	t.Helper()
+	if language != languagePython {
+		return nil
+	}
+	members, warnings, err := pythonMemberImportScan(filepath.Join("testdata", "python", "src"))
+	if err != nil {
+		t.Fatalf("pythonMemberImportScan: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("pythonMemberImportScan warnings: %v", warnings)
+	}
+	return members
 }
 
 func warningCodes(ws []metrics.Warning) []string {
@@ -81,11 +107,31 @@ func TestMapToModules_RecordedPython(t *testing.T) {
 
 	mapping := mapRecordedFixture(t, "python")
 
+	// Ca/Ce come from the --arch rows (ripwire's resolved edges); the
+	// Internal*/External* counters come from the adapter's own edge set:
+	// name-resolved --deps <inc t=> targets plus the member edges of
+	// wide-form imports. --deps records `from fixturepy import cycle_b` as
+	// "fixturepy" alone; the member-import light parse recovers cycle_b
+	// (anchored to that include), so wide's InternalOut equals its Ce=2 and
+	// cycle_b's InternalIn equals its Ca=2 (openspec/changes/
+	// wide-form-cycle-edges). Relative targets (rel_a's "..rel_b.api",
+	// rel_b's "..") resolve against the importing package and are not
+	// external; rel_b's member edge to rel_a comes from `from .. import
+	// rel_a` (openspec/changes/archive/2026-11-24-relative-import-edges). On this fixture
+	// every module's internal counters agree with its arch row.
 	want := map[string]mappedModule{
-		"fixturepy":            {Identity: "fixturepy", Name: "fixturepy", Ca: 0, Ce: 0, Types: 5, Abstract: 0, ExternalOut: 1},
-		"fixturepy.cycle_a":    {Identity: "fixturepy.cycle_a", Name: "cycle_a", Ca: 1, Ce: 1, InternalOut: 1, InternalIn: 1},
-		"fixturepy.cycle_b":    {Identity: "fixturepy.cycle_b", Name: "cycle_b", Ca: 1, Ce: 1, InternalOut: 1, InternalIn: 1},
-		"fixturepy.operations": {Identity: "fixturepy.operations", Name: "operations", Ca: 0, Ce: 0},
+		"fixturepy":                  {Identity: "fixturepy", Name: "fixturepy", Ca: 3, Ce: 0, Types: 5, Abstract: 0, InternalIn: 3, ExternalOut: 1},
+		"fixturepy.alias":            {Identity: "fixturepy.alias", Name: "alias", Ca: 0, Ce: 1, InternalOut: 1},
+		"fixturepy.collide":          {Identity: "fixturepy.collide", Name: "collide", Ca: 0, Ce: 0, ExternalOut: 1},
+		"fixturepy.cycle_a":          {Identity: "fixturepy.cycle_a", Name: "cycle_a", Ca: 2, Ce: 1, InternalOut: 1, InternalIn: 2},
+		"fixturepy.cycle_b":          {Identity: "fixturepy.cycle_b", Name: "cycle_b", Ca: 2, Ce: 1, InternalOut: 1, InternalIn: 2},
+		"fixturepy.operations":       {Identity: "fixturepy.operations", Name: "operations", Ca: 0, Ce: 0},
+		"fixturepy.operations.build": {Identity: "fixturepy.operations.build", Name: "build", Ca: 0, Ce: 0},
+		"fixturepy.rel_a":            {Identity: "fixturepy.rel_a", Name: "rel_a", Ca: 1, Ce: 1, InternalOut: 1, InternalIn: 1},
+		"fixturepy.rel_b":            {Identity: "fixturepy.rel_b", Name: "rel_b", Ca: 1, Ce: 2, InternalOut: 2, InternalIn: 1},
+		"fixturepy.ring_a":           {Identity: "fixturepy.ring_a", Name: "ring_a", Ca: 1, Ce: 2, InternalOut: 2, InternalIn: 1},
+		"fixturepy.ring_b":           {Identity: "fixturepy.ring_b", Name: "ring_b", Ca: 1, Ce: 1, InternalOut: 1, InternalIn: 1},
+		"fixturepy.wide":             {Identity: "fixturepy.wide", Name: "wide", Ca: 0, Ce: 2, InternalOut: 2},
 	}
 	if len(mapping.Modules) != len(want) {
 		t.Fatalf("modules: got %d, want %d", len(mapping.Modules), len(want))
@@ -110,8 +156,17 @@ func TestMapToModules_RecordedPython(t *testing.T) {
 	}
 
 	wantEdges := []moduleEdge{
+		{From: "fixturepy.alias", To: "fixturepy.cycle_a"},
 		{From: "fixturepy.cycle_a", To: "fixturepy.cycle_b"},
 		{From: "fixturepy.cycle_b", To: "fixturepy.cycle_a"},
+		{From: "fixturepy.rel_a", To: "fixturepy.rel_b"},
+		{From: "fixturepy.rel_b", To: "fixturepy"},
+		{From: "fixturepy.rel_b", To: "fixturepy.rel_a"},
+		{From: "fixturepy.ring_a", To: "fixturepy"},
+		{From: "fixturepy.ring_a", To: "fixturepy.ring_b"},
+		{From: "fixturepy.ring_b", To: "fixturepy.ring_a"},
+		{From: "fixturepy.wide", To: "fixturepy"},
+		{From: "fixturepy.wide", To: "fixturepy.cycle_b"},
 	}
 	if !reflect.DeepEqual(mapping.Edges, wantEdges) {
 		t.Errorf("edges: got %v, want %v", mapping.Edges, wantEdges)
@@ -119,7 +174,120 @@ func TestMapToModules_RecordedPython(t *testing.T) {
 
 	assertHasCodes(t, mapping.Warnings,
 		[]string{"directory-as-module", "name-resolved-edges"},
-		[]string{"ambiguity-rate"})
+		[]string{"ambiguity-rate", warningCouplingFloor})
+}
+
+// TestMapToModules_RecordedMixedLanguage pins design D3 on the ARCH-HONEST
+// recording: only the module holding the Go file is flagged, its floors
+// pass through, and one coupling-floor warning names it and the language.
+func TestMapToModules_RecordedMixedLanguage(t *testing.T) {
+	t.Parallel()
+
+	mapping := mapRecording(t, "python-mixed", languagePython)
+	for _, m := range mapping.Modules {
+		wantFlag := m.Identity == "fixturepy.cycle_a"
+		if m.CouplingFloor != wantFlag {
+			t.Errorf("%s: coupling floor: got %v, want %v", m.Identity, m.CouplingFloor, wantFlag)
+		}
+	}
+	cycleA := moduleByIdentity(t, mapping, "fixturepy.cycle_a")
+	if cycleA.Ca != 2 || cycleA.Ce != 1 || !reflect.DeepEqual(cycleA.NoFileEdges, []string{"go"}) {
+		t.Errorf("cycle_a: got ca=%d ce=%d langs=%v, want 2, 1, [go]", cycleA.Ca, cycleA.Ce, cycleA.NoFileEdges)
+	}
+
+	var floors []string
+	for _, w := range mapping.Warnings {
+		if w.Code == warningCouplingFloor {
+			floors = append(floors, w.Message)
+		}
+	}
+	want := []string{"ripwire resolves almost no imports for go; coupling for 1 module(s) is a floor, not an exact count: fixturepy.cycle_a"}
+	if !reflect.DeepEqual(floors, want) {
+		t.Errorf("coupling-floor warnings: got %q, want %q", floors, want)
+	}
+}
+
+func TestCouplingFloorWarning(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		modules []mappedModule
+		want    string // "" means no warning
+	}{
+		{
+			name:    "no flagged module",
+			modules: []mappedModule{{Identity: "a"}, {Identity: "b"}},
+		},
+		{
+			name: "identities and languages sorted and de-duplicated",
+			modules: []mappedModule{
+				{Identity: "z", CouplingFloor: true, NoFileEdges: []string{"kt"}},
+				{Identity: "m"},
+				{Identity: "a", CouplingFloor: true, NoFileEdges: []string{"go", "kt"}},
+			},
+			want: "ripwire resolves almost no imports for go, kt; coupling for 2 module(s) is a floor, not an exact count: a, z",
+		},
+		{
+			name:    "flagged without listed languages",
+			modules: []mappedModule{{Identity: "x", CouplingFloor: true}},
+			want:    "ripwire resolves almost no imports for unlisted languages; coupling for 1 module(s) is a floor, not an exact count: x",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := couplingFloorWarning(tc.modules)
+			if tc.want == "" {
+				if ok {
+					t.Fatalf("got warning %+v, want none", got)
+				}
+				return
+			}
+			if !ok || got.Code != warningCouplingFloor || got.Message != tc.want {
+				t.Errorf("got %+v (ok=%v), want %s %q", got, ok, warningCouplingFloor, tc.want)
+			}
+		})
+	}
+}
+
+// TestMapToModules_ArchPathForms pins task 2.2: ripwire prints row paths
+// with a leading "./" up to the previous pin and without it since; both forms (and
+// the root row ".") must map to the same identities.
+func TestMapToModules_ArchPathForms(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		language string
+		rows     []string
+		want     []string
+	}{
+		{languagePython, []string{".", "./fixturepy/cycle_a", "fixturepy/cycle_b"}, []string{".", "fixturepy.cycle_a", "fixturepy.cycle_b"}},
+		{languageTypeScript, []string{".", "./src/cycle-a", "src/cycle-b"}, []string{".", "src/cycle-a", "src/cycle-b"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.language, func(t *testing.T) {
+			for _, prefixed := range []bool{false, true} {
+				rows := make([]archModuleRow, 0, len(tc.rows))
+				for _, p := range tc.rows {
+					if prefixed && p != "." && !strings.HasPrefix(p, "./") {
+						p = "./" + p
+					}
+					rows = append(rows, archModuleRow{Path: p})
+				}
+				mapping, err := mapToModules(tc.language, syntheticArch(rows...), depsGraph{}, nil)
+				if err != nil {
+					t.Fatalf("mapToModules: %v", err)
+				}
+				got := make([]string, 0, len(mapping.Modules))
+				for _, m := range mapping.Modules {
+					got = append(got, m.Identity)
+				}
+				if !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("prefixed=%v: identities got %v, want %v", prefixed, got, tc.want)
+				}
+			}
+		})
+	}
 }
 
 func TestMapToModules_RecordedTypeScript(t *testing.T) {
@@ -176,16 +344,7 @@ func TestMapToModules_Deterministic(t *testing.T) {
 }
 
 func syntheticArch(rows ...archModuleRow) archTable {
-	table := archTable{
-		Modules: len(rows),
-		Rows:    rows,
-	}
-	for _, r := range rows {
-		if r.Types > 0 {
-			table.TypedModules++
-		}
-	}
-	return table
+	return archTable{Rows: rows}
 }
 
 func TestMapToModules_AmbiguityRate(t *testing.T) {
@@ -194,14 +353,14 @@ func TestMapToModules_AmbiguityRate(t *testing.T) {
 	// A TypeScript target landing inside the crawl but matching no module
 	// directory: the edge is dropped and ambiguity-rate fires.
 	table := syntheticArch(
-		archModuleRow{Path: "./src", Ca: 0, Ce: 1, Zone: "n/a"},
+		archModuleRow{Path: "./src", Ca: 0, Ce: 1},
 	)
 	deps := depsGraph{
 		Rows: []depsFile{
 			{Path: "src/index.ts", IncTargets: []string{"./orphan-dir"}},
 		},
 	}
-	mapping, err := mapToModules(languageTypeScript, table, deps)
+	mapping, err := mapToModules(languageTypeScript, table, deps, nil)
 	if err != nil {
 		t.Fatalf("mapToModules: %v", err)
 	}
@@ -244,9 +403,9 @@ func TestMapToModules_WarningProse(t *testing.T) {
 	})
 
 	t.Run("ambiguity rate", func(t *testing.T) {
-		table := syntheticArch(archModuleRow{Path: "./src", Ca: 0, Ce: 1, Zone: "n/a"})
+		table := syntheticArch(archModuleRow{Path: "./src", Ca: 0, Ce: 1})
 		deps := depsGraph{Rows: []depsFile{{Path: "src/index.ts", IncTargets: []string{"./orphan-dir"}}}}
-		mapping, err := mapToModules(languageTypeScript, table, deps)
+		mapping, err := mapToModules(languageTypeScript, table, deps, nil)
 		if err != nil {
 			t.Fatalf("mapToModules: %v", err)
 		}
@@ -263,14 +422,14 @@ func TestMapToModules_PythonAllExternalNoNameResolution(t *testing.T) {
 	// A tree with no internal edges at all: no name-resolved-edges
 	// warning (nothing was resolved), externals counted in Ce only.
 	table := syntheticArch(
-		archModuleRow{Path: "./pkg", Ca: 0, Ce: 0, Zone: "n/a"},
+		archModuleRow{Path: "./pkg", Ca: 0, Ce: 0},
 	)
 	deps := depsGraph{
 		Rows: []depsFile{
 			{Path: "pkg/mod.py", IncTargets: []string{"os", "sys"}},
 		},
 	}
-	mapping, err := mapToModules(languagePython, table, deps)
+	mapping, err := mapToModules(languagePython, table, deps, nil)
 	if err != nil {
 		t.Fatalf("mapToModules: %v", err)
 	}
@@ -286,25 +445,25 @@ func TestMapToModules_Errors(t *testing.T) {
 	t.Parallel()
 
 	t.Run("empty arch table", func(t *testing.T) {
-		if _, err := mapToModules(languagePython, archTable{}, depsGraph{}); err == nil {
+		if _, err := mapToModules(languagePython, archTable{}, depsGraph{}, nil); err == nil {
 			t.Fatal("got no error, want error for empty arch table")
 		}
 	})
 
 	t.Run("duplicate identity", func(t *testing.T) {
 		table := syntheticArch(
-			archModuleRow{Path: "./a/b", Zone: "n/a"},
-			archModuleRow{Path: "./a.b", Zone: "n/a"},
+			archModuleRow{Path: "./a/b"},
+			archModuleRow{Path: "./a.b"},
 		)
-		if _, err := mapToModules(languagePython, table, depsGraph{}); err == nil {
+		if _, err := mapToModules(languagePython, table, depsGraph{}, nil); err == nil {
 			t.Fatal("got no error, want error for duplicate identity a.b")
 		}
 	})
 
 	t.Run("deps file outside modules", func(t *testing.T) {
-		table := syntheticArch(archModuleRow{Path: "./pkg", Zone: "n/a"})
+		table := syntheticArch(archModuleRow{Path: "./pkg"})
 		deps := depsGraph{Rows: []depsFile{{Path: "elsewhere/mod.py"}}}
-		if _, err := mapToModules(languagePython, table, deps); err == nil {
+		if _, err := mapToModules(languagePython, table, deps, nil); err == nil {
 			t.Fatal("got no error, want error for file outside module universe")
 		}
 	})
@@ -324,5 +483,152 @@ func TestModuleName(t *testing.T) {
 		if got := moduleName(tc.identity); got != tc.want {
 			t.Errorf("moduleName(%q): got %q, want %q", tc.identity, got, tc.want)
 		}
+	}
+}
+
+// memberEdgeArch is the module universe shared by the member-edge tests:
+// a package root with two subpackages.
+func memberEdgeArch() archTable {
+	return syntheticArch(
+		archModuleRow{Path: "pkg", Ca: 1, Ce: 0},
+		archModuleRow{Path: "pkg/a", Ca: 0, Ce: 2},
+		archModuleRow{Path: "pkg/b", Ca: 1, Ce: 0},
+	)
+}
+
+func TestMapToModules_MemberEdgeAnchored(t *testing.T) {
+	t.Parallel()
+
+	deps := depsGraph{Rows: []depsFile{{Path: "pkg/a/mod.py", IncTargets: []string{"pkg"}}}}
+	members := map[string][]memberImport{"pkg/a/mod.py": {{Base: "pkg", Name: "b"}}}
+	mapping, err := mapToModules(languagePython, memberEdgeArch(), deps, members)
+	if err != nil {
+		t.Fatalf("mapToModules: %v", err)
+	}
+	wantEdges := []moduleEdge{{From: "pkg.a", To: "pkg"}, {From: "pkg.a", To: "pkg.b"}}
+	if !reflect.DeepEqual(mapping.Edges, wantEdges) {
+		t.Errorf("edges: got %v, want %v", mapping.Edges, wantEdges)
+	}
+	if a := moduleByIdentity(t, mapping, "pkg.a"); a.InternalOut != 2 {
+		t.Errorf("pkg.a internal out: got %d, want 2", a.InternalOut)
+	}
+	if b := moduleByIdentity(t, mapping, "pkg.b"); b.InternalIn != 1 {
+		t.Errorf("pkg.b internal in: got %d, want 1", b.InternalIn)
+	}
+}
+
+func TestMapToModules_MemberEdgeUnanchored(t *testing.T) {
+	t.Parallel()
+
+	// The light parse found `from pkg import b`, but ripwire recorded no
+	// include target "pkg" for the file (e.g. the text sat somewhere the
+	// parse could not exclude): no member edge.
+	deps := depsGraph{Rows: []depsFile{{Path: "pkg/a/mod.py", IncTargets: []string{"os"}}}}
+	members := map[string][]memberImport{"pkg/a/mod.py": {{Base: "pkg", Name: "b"}}}
+	mapping, err := mapToModules(languagePython, memberEdgeArch(), deps, members)
+	if err != nil {
+		t.Fatalf("mapToModules: %v", err)
+	}
+	if len(mapping.Edges) != 0 {
+		t.Errorf("edges: got %v, want none", mapping.Edges)
+	}
+}
+
+func TestMapToModules_MemberEdgeFileNotInDeps(t *testing.T) {
+	t.Parallel()
+
+	// A scanned file absent from the --deps window (capped or pruned)
+	// contributes nothing.
+	deps := depsGraph{Rows: []depsFile{{Path: "pkg/a/other.py", IncTargets: []string{"pkg"}}}}
+	members := map[string][]memberImport{"pkg/a/mod.py": {{Base: "pkg", Name: "b"}}}
+	mapping, err := mapToModules(languagePython, memberEdgeArch(), deps, members)
+	if err != nil {
+		t.Fatalf("mapToModules: %v", err)
+	}
+	wantEdges := []moduleEdge{{From: "pkg.a", To: "pkg"}}
+	if !reflect.DeepEqual(mapping.Edges, wantEdges) {
+		t.Errorf("edges: got %v, want %v", mapping.Edges, wantEdges)
+	}
+}
+
+func TestMapToModules_MemberEdgeSymbolOrFile(t *testing.T) {
+	t.Parallel()
+
+	// `from pkg import helper` (a symbol or pkg/helper.py) and
+	// `from pkg.b import thing` resolve to no module directory: only the
+	// name-resolved base edges remain.
+	deps := depsGraph{Rows: []depsFile{{Path: "pkg/a/mod.py", IncTargets: []string{"pkg", "pkg.b"}}}}
+	members := map[string][]memberImport{"pkg/a/mod.py": {
+		{Base: "pkg", Name: "helper"},
+		{Base: "pkg.b", Name: "thing"},
+	}}
+	mapping, err := mapToModules(languagePython, memberEdgeArch(), deps, members)
+	if err != nil {
+		t.Fatalf("mapToModules: %v", err)
+	}
+	wantEdges := []moduleEdge{{From: "pkg.a", To: "pkg"}, {From: "pkg.a", To: "pkg.b"}}
+	if !reflect.DeepEqual(mapping.Edges, wantEdges) {
+		t.Errorf("edges: got %v, want %v", mapping.Edges, wantEdges)
+	}
+}
+
+func TestMapToModules_MemberEdgeDedup(t *testing.T) {
+	t.Parallel()
+
+	// The member edge pkg.a → pkg.b duplicates a name-resolved edge from
+	// a sibling file: it is counted once.
+	deps := depsGraph{Rows: []depsFile{
+		{Path: "pkg/a/first.py", IncTargets: []string{"pkg.b.api"}},
+		{Path: "pkg/a/second.py", IncTargets: []string{"pkg"}},
+	}}
+	members := map[string][]memberImport{"pkg/a/second.py": {{Base: "pkg", Name: "b"}}}
+	mapping, err := mapToModules(languagePython, memberEdgeArch(), deps, members)
+	if err != nil {
+		t.Fatalf("mapToModules: %v", err)
+	}
+	wantEdges := []moduleEdge{{From: "pkg.a", To: "pkg"}, {From: "pkg.a", To: "pkg.b"}}
+	if !reflect.DeepEqual(mapping.Edges, wantEdges) {
+		t.Errorf("edges: got %v, want %v", mapping.Edges, wantEdges)
+	}
+	if a := moduleByIdentity(t, mapping, "pkg.a"); a.InternalOut != 2 {
+		t.Errorf("pkg.a internal out: got %d, want 2", a.InternalOut)
+	}
+	if b := moduleByIdentity(t, mapping, "pkg.b"); b.InternalIn != 1 {
+		t.Errorf("pkg.b internal in: got %d, want 1", b.InternalIn)
+	}
+}
+
+func TestMapToModules_MemberEdgeCaCeUnchanged(t *testing.T) {
+	t.Parallel()
+
+	// Member edges never touch the authoritative arch values, even when
+	// the arch row disagrees with the edge set.
+	table := syntheticArch(
+		archModuleRow{Path: "pkg", Ca: 7, Ce: 3},
+		archModuleRow{Path: "pkg/a", Ca: 5, Ce: 0},
+		archModuleRow{Path: "pkg/b", Ca: 0, Ce: 9},
+	)
+	deps := depsGraph{Rows: []depsFile{{Path: "pkg/a/mod.py", IncTargets: []string{"pkg"}}}}
+	members := map[string][]memberImport{"pkg/a/mod.py": {{Base: "pkg", Name: "b"}}}
+	mapping, err := mapToModules(languagePython, table, deps, members)
+	if err != nil {
+		t.Fatalf("mapToModules: %v", err)
+	}
+	want := map[string][2]int{"pkg": {7, 3}, "pkg.a": {5, 0}, "pkg.b": {0, 9}}
+	for identity, caCe := range want {
+		m := moduleByIdentity(t, mapping, identity)
+		if m.Ca != caCe[0] || m.Ce != caCe[1] {
+			t.Errorf("%s ca/ce: got %d/%d, want %d/%d", identity, m.Ca, m.Ce, caCe[0], caCe[1])
+		}
+	}
+}
+
+func TestMapToModules_MemberEdgeDeterministic(t *testing.T) {
+	t.Parallel()
+
+	first := mapRecordedFixture(t, "python")
+	second := mapRecordedFixture(t, "python")
+	if !reflect.DeepEqual(first, second) {
+		t.Errorf("mapping differs across runs:\nfirst  %+v\nsecond %+v", first, second)
 	}
 }

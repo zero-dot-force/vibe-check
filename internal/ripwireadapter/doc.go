@@ -7,10 +7,10 @@
 // crawl-root rules, abstractness source, and light-parse dialect.
 //
 // The backing tool is ripwire, an optional external binary discovered on PATH
-// and pinned to the validated surface: ripwire 0.6.9 at commit bedc0cd. The
+// and pinned to one validated ripwire release (version.go). The
 // binary is never vendored or bundled, and the package's full test suite
 // passes without it installed — subprocess behaviors are exercised by
-// replaying committed ripwire 0.6.9 output recordings through a fake ripwire
+// replaying committed output recordings of the pinned release through a fake ripwire
 // binary that the tests install on PATH.
 //
 // # Hybrid Metric Sourcing
@@ -34,7 +34,12 @@
 //     reimplemented.
 //   - Circular dependencies: the adapter's own Tarjan strongly-connected-
 //     component analysis over ripwire --deps edges, corroborated against
-//     ripwire's capped cycle listing.
+//     ripwire's capped cycle listing. For Python, the edges also include
+//     the member edges of `from pkg import subpkg` imports, recovered by
+//     the adapter's own light parse (--deps records only `pkg`) and
+//     anchored to the include ripwire recorded. Relative targets and
+//     member bases (`..pkg.api`, `..`) resolve against the importing
+//     file's package; they are never external.
 //   - Duplication: unsupported. It is never declared as a capability, is
 //     zero-valued in results, and is reported as an "unsupported-metric"
 //     warning.
@@ -53,7 +58,7 @@
 // # Version Pin
 //
 // ripwire is 0.x with no upstream semver policy, so before analyzing the
-// adapter validates the exact (version, commit) pair "0.6.9" at "bedc0cd"
+// adapter validates the exact pinned (version, commit) pair (version.go)
 // and fails closed on an absent binary, a version mismatch, or unparseable
 // version output. The ModuleGraph provenance input records the source tool
 // identity ("ripwire", version, commit) on every ripwire-backed graph.

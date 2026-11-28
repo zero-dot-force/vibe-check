@@ -9,7 +9,7 @@ import (
 	"github.com/zero-dot-force/vibe-check/metrics"
 )
 
-// Cycle derivation tests — openspec/changes/ripwire-adapter task 4.4.
+// Cycle derivation tests — openspec/changes/archive/2026-11-24-ripwire-adapter task 4.4.
 //
 // They pin the Tarjan SCC derivation over directory-module edges, the
 // canonical lexicographic ordering, the corroboration against ripwire's
@@ -28,7 +28,7 @@ func deriveForRecorded(t *testing.T, language string) ([]metrics.Cycle, moduleMa
 	if err != nil {
 		t.Fatalf("parseDepsOutput: %v", err)
 	}
-	mapping, err := mapToModules(language, table, deps)
+	mapping, err := mapToModules(language, table, deps, fixtureMemberImports(t, language))
 	if err != nil {
 		t.Fatalf("mapToModules: %v", err)
 	}
@@ -40,9 +40,52 @@ func TestDeriveCycles_RecordedPython(t *testing.T) {
 	t.Parallel()
 
 	cycles, _, _ := deriveForRecorded(t, "python")
-	want := []metrics.Cycle{{"fixturepy.cycle_a", "fixturepy.cycle_b"}}
+	want := []metrics.Cycle{
+		{"fixturepy.cycle_a", "fixturepy.cycle_b"},
+		{"fixturepy.rel_a", "fixturepy.rel_b"},
+		{"fixturepy.ring_a", "fixturepy.ring_b"},
+	}
 	if !reflect.DeepEqual(cycles, want) {
 		t.Errorf("cycles: got %v, want %v", cycles, want)
+	}
+}
+
+// TestDeriveCycles_RingNeedsMemberEdges pins that the ring cycle closes
+// only through the wide-form member edge ring_a → ring_b
+// (openspec/changes/archive/2026-11-24-wide-form-cycle-edges), and the rel cycle only through
+// the relative member edge rel_b → rel_a (openspec/changes/
+// relative-import-edges): mapped without the member-import light parse,
+// the include-target edges alone are acyclic across both pairs and only
+// the cycle_a/cycle_b pair remains. The relative base edge rel_a → rel_b
+// comes from the include targets alone, so it is still present.
+func TestDeriveCycles_RingNeedsMemberEdges(t *testing.T) {
+	t.Parallel()
+
+	recordings := filepath.Join("testdata", "recorded", "python")
+	table, err := parseArchOutput(readRecording(t, filepath.Join(recordings, "arch.txt")))
+	if err != nil {
+		t.Fatalf("parseArchOutput: %v", err)
+	}
+	deps, err := parseDepsOutput(readRecording(t, filepath.Join(recordings, "deps.xml")))
+	if err != nil {
+		t.Fatalf("parseDepsOutput: %v", err)
+	}
+	mapping, err := mapToModules(languagePython, table, deps, nil)
+	if err != nil {
+		t.Fatalf("mapToModules: %v", err)
+	}
+	cycles, _ := deriveCycles(mapping, deps)
+	want := []metrics.Cycle{{"fixturepy.cycle_a", "fixturepy.cycle_b"}}
+	if !reflect.DeepEqual(cycles, want) {
+		t.Errorf("cycles without member edges: got %v, want %v", cycles, want)
+	}
+	relBase := moduleEdge{From: "fixturepy.rel_a", To: "fixturepy.rel_b"}
+	found := false
+	for _, edge := range mapping.Edges {
+		found = found || edge == relBase
+	}
+	if !found {
+		t.Errorf("edges without member edges: got %v, want %v present (relative base edge)", mapping.Edges, relBase)
 	}
 }
 

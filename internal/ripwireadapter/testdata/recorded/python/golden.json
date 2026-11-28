@@ -5,7 +5,7 @@
     {
       "path": "fixturepy",
       "name": "fixturepy",
-      "ca": 0,
+      "ca": 3,
       "ce": 0,
       "exportedTypes": 4,
       "abstractTypes": 1,
@@ -18,15 +18,45 @@
       "totalLines": 95
     },
     {
-      "path": "fixturepy.cycle_a",
-      "name": "cycle_a",
-      "ca": 1,
+      "path": "fixturepy.alias",
+      "name": "alias",
+      "ca": 0,
       "ce": 1,
       "exportedTypes": 0,
       "abstractTypes": 0,
-      "instability": 0.5,
+      "instability": 1,
       "abstractness": 0,
-      "distance": 0.5,
+      "distance": 0,
+      "lcom": 0,
+      "zone": "main-sequence",
+      "duplications": [],
+      "totalLines": 9
+    },
+    {
+      "path": "fixturepy.collide",
+      "name": "collide",
+      "ca": 0,
+      "ce": 0,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 0,
+      "abstractness": 0,
+      "distance": 1,
+      "lcom": 0,
+      "zone": "zone-of-pain",
+      "duplications": [],
+      "totalLines": 15
+    },
+    {
+      "path": "fixturepy.cycle_a",
+      "name": "cycle_a",
+      "ca": 2,
+      "ce": 1,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 0.3333333333333333,
+      "abstractness": 0,
+      "distance": 0.6666666666666667,
       "lcom": 0,
       "zone": "normal",
       "duplications": [],
@@ -35,13 +65,13 @@
     {
       "path": "fixturepy.cycle_b",
       "name": "cycle_b",
-      "ca": 1,
+      "ca": 2,
       "ce": 1,
       "exportedTypes": 0,
       "abstractTypes": 0,
-      "instability": 0.5,
+      "instability": 0.3333333333333333,
       "abstractness": 0,
-      "distance": 0.5,
+      "distance": 0.6666666666666667,
       "lcom": 0,
       "zone": "normal",
       "duplications": [],
@@ -61,22 +91,116 @@
       "zone": "zone-of-pain",
       "duplications": [],
       "totalLines": 1
+    },
+    {
+      "path": "fixturepy.operations.build",
+      "name": "build",
+      "ca": 0,
+      "ce": 0,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 0,
+      "abstractness": 0,
+      "distance": 1,
+      "lcom": 0,
+      "zone": "zone-of-pain",
+      "duplications": [],
+      "totalLines": 15
+    },
+    {
+      "path": "fixturepy.rel_a",
+      "name": "rel_a",
+      "ca": 1,
+      "ce": 1,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 0.5,
+      "abstractness": 0,
+      "distance": 0.5,
+      "lcom": 0,
+      "zone": "normal",
+      "duplications": [],
+      "totalLines": 12
+    },
+    {
+      "path": "fixturepy.rel_b",
+      "name": "rel_b",
+      "ca": 1,
+      "ce": 2,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 0.6666666666666666,
+      "abstractness": 0,
+      "distance": 0.33333333333333337,
+      "lcom": 0,
+      "zone": "normal",
+      "duplications": [],
+      "totalLines": 16
+    },
+    {
+      "path": "fixturepy.ring_a",
+      "name": "ring_a",
+      "ca": 1,
+      "ce": 2,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 0.6666666666666666,
+      "abstractness": 0,
+      "distance": 0.33333333333333337,
+      "lcom": 0,
+      "zone": "normal",
+      "duplications": [],
+      "totalLines": 18
+    },
+    {
+      "path": "fixturepy.ring_b",
+      "name": "ring_b",
+      "ca": 1,
+      "ce": 1,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 0.5,
+      "abstractness": 0,
+      "distance": 0.5,
+      "lcom": 0,
+      "zone": "normal",
+      "duplications": [],
+      "totalLines": 10
+    },
+    {
+      "path": "fixturepy.wide",
+      "name": "wide",
+      "ca": 0,
+      "ce": 2,
+      "exportedTypes": 0,
+      "abstractTypes": 0,
+      "instability": 1,
+      "abstractness": 0,
+      "distance": 0,
+      "lcom": 0,
+      "zone": "main-sequence",
+      "duplications": [],
+      "totalLines": 9
     }
   ],
   "cycles": [
     [
       "fixturepy.cycle_a",
       "fixturepy.cycle_b"
+    ],
+    [
+      "fixturepy.rel_a",
+      "fixturepy.rel_b"
+    ],
+    [
+      "fixturepy.ring_a",
+      "fixturepy.ring_b"
     ]
   ],
   "warnings": [
     {
       "code": "cycle-approximation",
       "message": "cycle-approximation"
-    },
-    {
-      "code": "denylist-pruned",
-      "message": "denylist-pruned"
     },
     {
       "code": "directory-as-module",

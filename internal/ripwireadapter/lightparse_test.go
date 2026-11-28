@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Python abstractness light-parse tests — openspec/changes/ripwire-adapter
+// Python abstractness light-parse tests — openspec/changes/archive/2026-11-24-ripwire-adapter
 // task 5.1. They pin design D8: the abc.ABC class counts in both
 // AbstractTypes and ExportedTypes, concrete classes only in ExportedTypes,
 // underscore classes in neither, and pruned denylist directories nowhere.
@@ -22,9 +22,16 @@ func TestPythonAbstractnessScan_Fixture(t *testing.T) {
 
 	want := map[string]lightParseResult{
 		"fixturepy":            {AbstractTypes: 1, ExportedTypes: 4},
+		"fixturepy/alias":      {},
+		"fixturepy/collide":    {},
 		"fixturepy/cycle_a":    {},
 		"fixturepy/cycle_b":    {},
 		"fixturepy/operations": {},
+		"fixturepy/rel_a":      {},
+		"fixturepy/rel_b":      {},
+		"fixturepy/ring_a":     {},
+		"fixturepy/ring_b":     {},
+		"fixturepy/wide":       {},
 	}
 	if !reflect.DeepEqual(results, want) {
 		t.Errorf("results: got %v, want %v", results, want)

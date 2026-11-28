@@ -12,7 +12,7 @@ import (
 	"github.com/zero-dot-force/vibe-check/metrics"
 )
 
-// Analyze assembly tests — openspec/changes/ripwire-adapter task 6.2.
+// Analyze assembly tests — openspec/changes/archive/2026-11-24-ripwire-adapter task 6.2.
 // The assembled graphs for both fixtures must match the hand-computed
 // goldens (modules, cycles, warning codes, status), pass
 // metrics.Validate, and carry the source-tool provenance fields.
@@ -116,11 +116,13 @@ func TestAnalyze_ZeroCouplingGuardFires(t *testing.T) {
 		}
 		t.Fatalf("warnings %v: want %q present", codes, warningZeroCouplingGuard)
 	}
-	// The census walks testdata/python/src, which holds 9 source files
-	// (including 2 under the denylisted operations/build directory: the
-	// census deliberately over-counts rather than disengage the guard).
-	if !strings.Contains(guard.Message, "0 dependency edges") || !strings.Contains(guard.Message, "9 source files") {
-		t.Errorf("guard message: got %q, want it to name both counts (0 edges, 9 files)", guard.Message)
+	// The census walks testdata/python/src, which holds 22 source files
+	// (including 2 under operations/build, which the pinned release indexes
+	// because git tracks it; the census counts denylist-named directories
+	// regardless, deliberately over-counting rather than disengaging the
+	// guard).
+	if !strings.Contains(guard.Message, "0 dependency edges") || !strings.Contains(guard.Message, "22 source files") {
+		t.Errorf("guard message: got %q, want it to name both counts (0 edges, 22 files)", guard.Message)
 	}
 	if len(graph.Cycles) != 0 {
 		t.Errorf("cycles: got %v, want none for an edgeless graph", graph.Cycles)
@@ -173,11 +175,11 @@ func TestAnalyze_ProvenanceSourceToolFields(t *testing.T) {
 			if input.SourceTool != "ripwire" {
 				t.Errorf("sourceTool: got %q, want ripwire", input.SourceTool)
 			}
-			if input.SourceToolVersion != "0.6.9" {
-				t.Errorf("sourceToolVersion: got %q, want 0.6.9", input.SourceToolVersion)
+			if input.SourceToolVersion != pinnedRipwireVersion {
+				t.Errorf("sourceToolVersion: got %q, want %s", input.SourceToolVersion, pinnedRipwireVersion)
 			}
-			if !strings.HasPrefix(input.SourceToolCommit, "bedc0cd") {
-				t.Errorf("sourceToolCommit: got %q, want prefix bedc0cd", input.SourceToolCommit)
+			if !strings.HasPrefix(input.SourceToolCommit, pinnedRipwireCommit) {
+				t.Errorf("sourceToolCommit: got %q, want prefix %s", input.SourceToolCommit, pinnedRipwireCommit)
 			}
 			if input.Path == "" {
 				t.Error("provenance path: got empty, want the analyzed path")
@@ -205,10 +207,18 @@ func TestAnalyze_StructuralInvariants(t *testing.T) {
 			}
 			wantLines := map[string]map[string]int{
 				languagePython: {
-					"fixturepy":            95,
-					"fixturepy.cycle_a":    16,
-					"fixturepy.cycle_b":    16,
-					"fixturepy.operations": 1,
+					"fixturepy":                  95,
+					"fixturepy.alias":            9,
+					"fixturepy.collide":          15,
+					"fixturepy.cycle_a":          16,
+					"fixturepy.cycle_b":          16,
+					"fixturepy.operations":       1,
+					"fixturepy.operations.build": 15,
+					"fixturepy.rel_a":            12,
+					"fixturepy.rel_b":            16,
+					"fixturepy.ring_a":           18,
+					"fixturepy.ring_b":           10,
+					"fixturepy.wide":             9,
 				},
 				languageTypeScript: {
 					".":           0,
